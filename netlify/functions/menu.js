@@ -1,97 +1,111 @@
-const vm = require('vm');
-
 const CAFE_ID = '10404';
 const BASE_URL = 'https://emerson.cafebonappetit.com';
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
-// Try the official JSON API endpoint first
-async function fetchFromApi(date) {
-  const url = `${BASE_URL}/api/2/menus?cafe=${CAFE_ID}&date=${date}`;
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': UA,
-      'Referer': `${BASE_URL}/`,
-      'Accept': 'application/json, */*',
-      'Origin': BASE_URL,
-    },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!res.ok) return null;
-  const json = await res.json();
-  const cafe = json.days?.[0]?.cafes?.[CAFE_ID];
-  if (!cafe) return null;
-  return {
-    dayparts: cafe.dayparts || [],
-    menuItems: json.items || {},
-    corIcons: json.cor_icons || {},
-  };
-}
+// Realistic browser headers to avoid blocks
+const HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+  'Accept':
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Cache-Control': 'no-cache',
+  'Pragma': 'no-cache',
+  'Upgrade-Insecure-Requests': '1',
+};
 
-// Fall back to scraping the embedded Bamco JS objects from the page HTML
-async function fetchFromPage(date) {
-  const urls = [
-    `${BASE_URL}/?date=${date}`,
-    `${BASE_URL}/`,
-  ];
+// ── JSON extractor (no vm) ────────────────────────────────────────
+// Finds "key = {..." or "key=[..." in raw HTML and returns parsed JSON
+function extractJson(html, key) {
+  const escaped = key.replace(/[.]/g, '\\.');
+  const re = new RegExp(escaped + '\\s*=\\s*');
+  const m = re.exec(html);
+  if (!m) return null;
 
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml' },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) continue;
-      const html = await res.text();
-      const parsed = parseBamco(html);
-      if (parsed?.dayparts?.length) return parsed;
-    } catch (_) {
-      continue;
+  const start = m.index + m[0].length;
+  const fc = html[start];
+  if (fc !== '{' && fc !== '[') return null;
+
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < html.length; i++) {
+    const c = html[i];
+    if (esc)                 { esc = false; continue; }
+    if (c === '\\' && inStr) { esc = true;  continue; }
+    if (c === '"')           { inStr = !inStr; continue; }
+    if (inStr)               continue;
+    if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') {
+      if (--depth === 0) {
+        try { return JSON.parse(html.slice(start, i + 1)); }
+        catch { return null; }
+      }
     }
   }
   return null;
 }
 
-// Extract Bamco data objects from page HTML by running script tags in a VM sandbox
 function parseBamco(html) {
-  const Bamco = {};
-  const scriptRe = /<script(?:\s[^>]*)?>([^]*?)<\/script>/gi;
-  let match;
-
-  while ((match = scriptRe.exec(html)) !== null) {
-    const src = match[1];
-    if (!src.includes('Bamco')) continue;
-
-    try {
-      const context = vm.createContext({
-        Bamco,
-        jQuery: () => ({ ready: () => {} }),
-        $: () => ({ ready: () => {} }),
-        window: {},
-        document: {
-          querySelector: () => null,
-          getElementById: () => null,
-          addEventListener: () => {},
-        },
-        console: { log: () => {}, warn: () => {}, error: () => {} },
-        setTimeout: () => {},
-        clearTimeout: () => {},
-        location: { href: BASE_URL },
-      });
-      vm.runInContext(src, context, { timeout: 3000 });
-    } catch (_) {
-      // Scripts may fail on missing globals — that's fine
-    }
-  }
-
-  if (!Bamco.menu_items || !Bamco.dayparts) return null;
-
+  const dayparts  = extractJson(html, 'Bamco.dayparts');
+  const menuItems = extractJson(html, 'Bamco.menu_items');
+  if (!dayparts || !menuItems) return null;
   return {
-    dayparts: Bamco.dayparts || [],
-    menuItems: Bamco.menu_items || {},
-    corIcons: Bamco.cor_icons || {},
+    dayparts,
+    menuItems,
+    corIcons: extractJson(html, 'Bamco.cor_icons') || {},
   };
 }
 
+// ── Fetch helpers ─────────────────────────────────────────────────
+async function get(url, extraHeaders = {}) {
+  const res = await fetch(url, {
+    headers: { ...HEADERS, ...extraHeaders },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
+  return res.text();
+}
+
+// ── Data sources ──────────────────────────────────────────────────
+async function fromApi(date) {
+  const [y, m, d] = date.split('-');
+  for (const dt of [date, `${m}/${d}/${y}`]) {
+    try {
+      const res = await fetch(`${BASE_URL}/api/2/menus?cafe=${CAFE_ID}&date=${dt}`, {
+        headers: { ...HEADERS, Accept: 'application/json,*/*', Referer: BASE_URL + '/' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      const cafe = json.days?.[0]?.cafes?.[CAFE_ID];
+      if (cafe?.dayparts?.length) {
+        return { dayparts: cafe.dayparts, menuItems: json.items || {}, corIcons: json.cor_icons || {} };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function fromPage(date) {
+  const [y, m, d] = date.split('-');
+  const mmddyyyy = `${m}/${d}/${y}`;
+
+  const urls = [
+    `${BASE_URL}/?date=${date}`,
+    `${BASE_URL}/?date=${mmddyyyy}`,
+    BASE_URL + '/',
+  ];
+
+  for (const url of urls) {
+    try {
+      const html = await get(url, { Referer: 'https://www.google.com/' });
+      const parsed = parseBamco(html);
+      if (parsed?.dayparts?.length) return parsed;
+    } catch (_) {}
+  }
+  return null;
+}
+
+// ── Handler ───────────────────────────────────────────────────────
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -99,18 +113,14 @@ const CORS = {
 };
 
 exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers: CORS, body: '' };
-  }
+  if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: CORS, body: '' };
 
-  // Default to today in ET
   const date =
     event.queryStringParameters?.date ||
     new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
   try {
-    let data = await fetchFromApi(date);
-    if (!data) data = await fetchFromPage(date);
+    const data = (await fromApi(date)) || (await fromPage(date));
 
     if (!data) {
       return {
@@ -118,31 +128,21 @@ exports.handler = async (event) => {
         headers: CORS,
         body: JSON.stringify({
           error: 'Menu not available for this date.',
-          dayparts: [],
-          menuItems: {},
-          corIcons: {},
+          dayparts: [], menuItems: {}, corIcons: {},
         }),
       };
     }
 
     return {
       statusCode: 200,
-      headers: {
-        ...CORS,
-        'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
-      },
+      headers: { ...CORS, 'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600' },
       body: JSON.stringify(data),
     };
   } catch (err) {
     return {
       statusCode: 500,
       headers: CORS,
-      body: JSON.stringify({
-        error: `Server error: ${err.message}`,
-        dayparts: [],
-        menuItems: {},
-        corIcons: {},
-      }),
+      body: JSON.stringify({ error: err.message, dayparts: [], menuItems: {}, corIcons: {} }),
     };
   }
 };
