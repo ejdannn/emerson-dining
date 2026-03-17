@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:emerson.cafebonappetit.com)",
+      "WebFetch(domain:legacy.cafebonappetit.com)"
+    ]
+  }
+}

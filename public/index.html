@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Emerson College Dining Hall menu — personalized, filterable, live." />
+  <title>Emerson Dining</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ── HEADER ─────────────────────────────────────────────────────── -->
+  <header class="header">
+    <div class="header-bar">
+      <div class="logo">
+        <span class="logo-icon">🍽</span>
+        <span class="logo-text">Emerson Dining</span>
+      </div>
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" title="Toggle theme" onclick="toggleTheme()">☀</button>
+        <button id="prefs-btn"   class="icon-btn" title="Preferences"   onclick="openPrefs()">⚙</button>
+      </div>
+    </div>
+
+    <nav class="date-nav">
+      <button class="nav-btn" id="prev-day" onclick="changeDate(-1)" title="Previous day">‹</button>
+      <span   id="date-display" class="date-display">—</span>
+      <button class="nav-btn" id="next-day" onclick="changeDate(1)"  title="Next day">›</button>
+    </nav>
+  </header>
+
+  <!-- ── CONTROLS ──────────────────────────────────────────────────── -->
+  <div class="controls" id="controls">
+
+    <!-- Meal-period tabs -->
+    <div id="daypart-tabs" class="tabs"></div>
+
+    <!-- Search bar -->
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input
+        type="search"
+        id="search-input"
+        class="search-input"
+        placeholder="Search menu…"
+        autocomplete="off"
+      />
+      <button id="search-clear" class="search-clear hidden" onclick="clearSearch()">✕</button>
+    </div>
+
+    <!-- Diet filter chips -->
+    <div id="filter-bar" class="filter-bar"></div>
+
+  </div>
+
+  <!-- ── LOADING ────────────────────────────────────────────────────── -->
+  <div id="loading" class="state-view loading-view">
+    <div class="spinner"></div>
+    <p>Fetching today's menu…</p>
+  </div>
+
+  <!-- ── ERROR ─────────────────────────────────────────────────────── -->
+  <div id="error-view" class="state-view hidden">
+    <p class="state-emoji">😕</p>
+    <p id="error-msg" class="state-msg">Something went wrong.</p>
+    <button class="btn btn-primary" onclick="fetchMenu(state.date)">Try again</button>
+  </div>
+
+  <!-- ── MAIN CONTENT ───────────────────────────────────────────────── -->
+  <main id="content" class="hidden">
+    <div id="open-hours" class="open-hours"></div>
+    <div id="menu-grid" class="menu-grid"></div>
+  </main>
+
+  <!-- ── ITEM DETAIL MODAL ─────────────────────────────────────────── -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-overlay" onclick="closeModal()"></div>
+    <div class="modal-sheet" id="modal-sheet"></div>
+  </div>
+
+  <!-- ── PREFERENCES PANEL ─────────────────────────────────────────── -->
+  <div id="prefs-panel" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-overlay" onclick="closePrefs()"></div>
+    <div class="modal-sheet" id="prefs-sheet">
+      <div class="modal-header">
+        <h2>Preferences</h2>
+        <button class="modal-close" onclick="closePrefs()">✕</button>
+      </div>
+      <div class="prefs-body">
+
+        <section class="pref-section">
+          <h3>Dietary profile</h3>
+          <p class="pref-desc">These filters will always be active when you load the page.</p>
+          <div id="pref-diet-chips" class="filter-bar" style="margin-top:8px"></div>
+        </section>
+
+        <section class="pref-section">
+          <h3>Hidden items</h3>
+          <p class="pref-desc">Items you've hidden from the menu.</p>
+          <div id="pref-hidden-list" class="pref-hidden-list"></div>
+          <button class="btn btn-outline" style="margin-top:8px" onclick="clearAllHidden()">
+            Clear all hidden items
+          </button>
+        </section>
+
+        <section class="pref-section">
+          <h3>Favorites</h3>
+          <p class="pref-desc">Items you've starred.</p>
+          <div id="pref-fav-list" class="pref-hidden-list"></div>
+        </section>
+
+        <section class="pref-section danger-section">
+          <h3>Reset</h3>
+          <button class="btn btn-danger" onclick="resetAll()">Clear all preferences</button>
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ── TOAST CONTAINER ───────────────────────────────────────────── -->
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

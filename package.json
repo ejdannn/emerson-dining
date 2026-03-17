@@ -1,0 +1,8 @@
+{
+  "name": "emerson-dining",
+  "version": "1.0.0",
+  "description": "Personalized Emerson College dining hall menu viewer",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
