@@ -5,7 +5,15 @@
       "WebFetch(domain:legacy.cafebonappetit.com)",
       "Bash(git init:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(curl -s \"https://emerson.cafebonappetit.com/\")",
+      "Bash(curl -s \"https://emerson.cafebonappetit.com/content/themes/bamco/js/dist/scripts.min.js?ver=21.11.2.1.2026\")",
+      "Bash(python3 -c \":*)",
+      "Bash(curl -s https://emerson.cafebonappetit.com/content/plugins/bamco-digital-signage/build/resources/js/dist/scripts.min.js?ver=21.11.2.1.2026)",
+      "Bash(curl -s -A 'Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/122.0.0.0 Safari/537.36' -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Referer: https://www.google.com/' 'https://emerson.cafebonappetit.com/')",
+      "Bash(grep -o 'Bamco\\\\.dayparts\\\\s*=\\\\s*.\\\\{0,2000\\\\}')",
+      "Bash(curl -s -A 'Mozilla/5.0 \\(Macintosh; Intel Mac OS X 10_15_7\\) AppleWebKit/537.36 \\(KHTML, like Gecko\\) Chrome/122.0.0.0 Safari/537.36' -H 'Accept: application/json,*/*' -H 'Referer: https://emerson.cafebonappetit.com/' 'https://emerson.cafebonappetit.com/api/2/menus?cafe=10404&date=2026-03-17')"
     ]
   }
 }

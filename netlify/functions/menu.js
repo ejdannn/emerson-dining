@@ -1,32 +1,27 @@
 const CAFE_ID = '10404';
 const BASE_URL = 'https://emerson.cafebonappetit.com';
 
-// Realistic browser headers to avoid blocks
 const HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
   'Accept':
     'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
   'Accept-Language': 'en-US,en;q=0.9',
-  'Cache-Control': 'no-cache',
-  'Pragma': 'no-cache',
+  'Cache-Control':   'no-cache',
+  'Pragma':          'no-cache',
   'Upgrade-Insecure-Requests': '1',
 };
 
-// ── JSON extractor (no vm) ────────────────────────────────────────
-// Finds "key = {..." or "key=[..." in raw HTML and returns parsed JSON
-function extractJson(html, key) {
-  const escaped = key.replace(/[.]/g, '\\.');
-  const re = new RegExp(escaped + '\\s*=\\s*');
-  const m = re.exec(html);
-  if (!m) return null;
-
-  const start = m.index + m[0].length;
-  const fc = html[start];
+// ── Balanced-bracket JSON extractor ──────────────────────────────
+// Given html and a character position where a { or [ starts, walks
+// the string respecting string literals and returns parsed JSON.
+function extractJsonAt(html, pos) {
+  if (pos < 0 || pos >= html.length) return null;
+  const fc = html[pos];
   if (fc !== '{' && fc !== '[') return null;
 
   let depth = 0, inStr = false, esc = false;
-  for (let i = start; i < html.length; i++) {
+  for (let i = pos; i < html.length; i++) {
     const c = html[i];
     if (esc)                 { esc = false; continue; }
     if (c === '\\' && inStr) { esc = true;  continue; }
@@ -35,7 +30,7 @@ function extractJson(html, key) {
     if (c === '{' || c === '[') depth++;
     else if (c === '}' || c === ']') {
       if (--depth === 0) {
-        try { return JSON.parse(html.slice(start, i + 1)); }
+        try { return JSON.parse(html.slice(pos, i + 1)); }
         catch { return null; }
       }
     }
@@ -43,10 +38,38 @@ function extractJson(html, key) {
   return null;
 }
 
+// Find "key =" in html and return the position right after the "="
+function keyValuePos(html, key) {
+  const re = new RegExp(key.replace(/[.[\]]/g, '\\$&') + '\\s*=\\s*');
+  const m  = re.exec(html);
+  return m ? m.index + m[0].length : -1;
+}
+
+function extractJson(html, key) {
+  return extractJsonAt(html, keyValuePos(html, key));
+}
+
+// ── Bamco HTML parser ─────────────────────────────────────────────
+// The page stores dayparts as separate assignments:
+//   Bamco.dayparts = Bamco.dayparts || {};
+//   Bamco.dayparts['1'] = { starttime, endtime, label, stations, … };
+//   Bamco.dayparts['3'] = { … };
+// …so we must collect them individually, not grab the || {} guard.
 function parseBamco(html) {
-  const dayparts  = extractJson(html, 'Bamco.dayparts');
+  // Collect each Bamco.dayparts['N'] = { … } assignment
+  const dpRe = /Bamco\.dayparts\[['"](\d+)['"]\]\s*=\s*/g;
+  const dayparts = [];
+  let m;
+  while ((m = dpRe.exec(html)) !== null) {
+    const dp = extractJsonAt(html, m.index + m[0].length);
+    if (dp) dayparts.push(dp);
+  }
+  if (!dayparts.length) return null;
+
+  // Bamco.menu_items = { "id": { … }, … }  — single large object
   const menuItems = extractJson(html, 'Bamco.menu_items');
-  if (!dayparts || !menuItems) return null;
+  if (!menuItems) return null;
+
   return {
     dayparts,
     menuItems,
@@ -55,25 +78,26 @@ function parseBamco(html) {
 }
 
 // ── Fetch helpers ─────────────────────────────────────────────────
-async function get(url, extraHeaders = {}) {
+async function fetchHtml(url, extra = {}) {
   const res = await fetch(url, {
-    headers: { ...HEADERS, ...extraHeaders },
+    headers: { ...HEADERS, ...extra },
     redirect: 'follow',
-    signal: AbortSignal.timeout(12000),
+    signal:   AbortSignal.timeout(15000),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();
 }
 
-// ── Data sources ──────────────────────────────────────────────────
+// ── Strategy 1 : Bamco REST-ish API ──────────────────────────────
 async function fromApi(date) {
   const [y, m, d] = date.split('-');
   for (const dt of [date, `${m}/${d}/${y}`]) {
     try {
-      const res = await fetch(`${BASE_URL}/api/2/menus?cafe=${CAFE_ID}&date=${dt}`, {
-        headers: { ...HEADERS, Accept: 'application/json,*/*', Referer: BASE_URL + '/' },
-        signal: AbortSignal.timeout(8000),
-      });
+      const res = await fetch(
+        `${BASE_URL}/api/2/menus?cafe=${CAFE_ID}&date=${dt}`,
+        { headers: { ...HEADERS, Accept: 'application/json,*/*', Referer: BASE_URL + '/' },
+          signal: AbortSignal.timeout(8000) }
+      );
       if (!res.ok) continue;
       const json = await res.json();
       const cafe = json.days?.[0]?.cafes?.[CAFE_ID];
@@ -85,9 +109,10 @@ async function fromApi(date) {
   return null;
 }
 
+// ── Strategy 2 : scrape the HTML page ────────────────────────────
 async function fromPage(date) {
   const [y, m, d] = date.split('-');
-  const mmddyyyy = `${m}/${d}/${y}`;
+  const mmddyyyy  = `${m}/${d}/${y}`;
 
   const urls = [
     `${BASE_URL}/?date=${date}`,
@@ -97,7 +122,7 @@ async function fromPage(date) {
 
   for (const url of urls) {
     try {
-      const html = await get(url, { Referer: 'https://www.google.com/' });
+      const html   = await fetchHtml(url, { Referer: 'https://www.google.com/' });
       const parsed = parseBamco(html);
       if (parsed?.dayparts?.length) return parsed;
     } catch (_) {}
@@ -105,11 +130,11 @@ async function fromPage(date) {
   return null;
 }
 
-// ── Handler ───────────────────────────────────────────────────────
+// ── Netlify handler ───────────────────────────────────────────────
 const CORS = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Content-Type': 'application/json',
+  'Content-Type':                 'application/json',
 };
 
 exports.handler = async (event) => {
@@ -126,10 +151,7 @@ exports.handler = async (event) => {
       return {
         statusCode: 503,
         headers: CORS,
-        body: JSON.stringify({
-          error: 'Menu not available for this date.',
-          dayparts: [], menuItems: {}, corIcons: {},
-        }),
+        body: JSON.stringify({ error: 'Menu not available for this date.', dayparts: [], menuItems: {}, corIcons: {} }),
       };
     }
 
